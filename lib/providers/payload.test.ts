@@ -40,9 +40,69 @@ Deno.test("buildVisionPayload: DEFAULT_MODEL overrides provider defaults", () =>
   });
 });
 
+Deno.test("buildVisionPayload: OpenRouter uses the benchmark leader by default", () => {
+  withEnv("OPENROUTER_DEFAULT_MODEL", undefined, () => {
+    const { payload, provider } = buildVisionPayload({
+      provider: "openrouter",
+    });
+    assert(
+      provider === "openrouter",
+      `expected provider=openrouter, got ${String(provider)}`,
+    );
+    assert(
+      payload.model === "google/gemini-3-flash-preview",
+      `expected google/gemini-3-flash-preview, got ${payload.model}`,
+    );
+  });
+});
+
+Deno.test("buildVisionPayload: provider-specific model overrides OpenRouter default", () => {
+  withEnv("OPENROUTER_DEFAULT_MODEL", "custom/openrouter-model", () => {
+    const { payload } = buildVisionPayload({ provider: "openrouter" });
+    assert(
+      payload.model === "custom/openrouter-model",
+      `expected custom/openrouter-model, got ${payload.model}`,
+    );
+  });
+});
+
 Deno.test("buildVisionPayload: thinking supported for zai", () => {
   const { payload } = buildVisionPayload({ provider: "zai", thinking: "enabled" });
   assert(payload.thinking?.type === "enabled", "expected thinking.type=enabled");
+});
+
+Deno.test("buildVisionPayload: reasoning is disabled by default", () => {
+  const zai = buildVisionPayload({ provider: "zai" }).payload;
+  assert(zai.thinking?.type === "disabled", "expected ZAI thinking disabled");
+
+  const openrouter = buildVisionPayload({ provider: "openrouter" }).payload;
+  assert(
+    openrouter.reasoning?.effort === "none",
+    "expected OpenRouter reasoning.effort=none",
+  );
+});
+
+Deno.test("buildVisionPayload: existing data URL is not wrapped twice", () => {
+  const { payload } = buildVisionPayload({
+    image_base64: "data:image/jpeg;base64,YWJj",
+  });
+  assert(
+    payload.messages[0].content[0].image_url.url ===
+      "data:image/jpeg;base64,YWJj",
+    "expected unchanged data URL",
+  );
+});
+
+Deno.test("buildVisionPayload: raw base64 uses the declared MIME type", () => {
+  const { payload } = buildVisionPayload({
+    image_base64: "YWJj",
+    image_mime_type: "image/jpeg",
+  });
+  assert(
+    payload.messages[0].content[0].image_url.url ===
+      "data:image/jpeg;base64,YWJj",
+    "expected JPEG data URL",
+  );
 });
 
 Deno.test("buildVisionPayload: for zai, image content goes before text (docs example order)", () => {

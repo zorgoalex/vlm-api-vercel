@@ -1,0 +1,10 @@
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+.local-server.*.log
+coverage
+docs
+node_modules
+promt_task

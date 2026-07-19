@@ -19,6 +19,11 @@ import { parseVisionRequest, buildVisionPayload } from "./lib/providers/payload.
 import { callBigModel } from "./lib/providers/bigmodel.ts";
 import { callOpenRouter } from "./lib/providers/openrouter.ts";
 import { callZai } from "./lib/providers/zai.ts";
+import {
+  callMistralOcr,
+  MistralOcrError,
+  type MistralOcrInput,
+} from "./lib/providers/mistral_ocr.ts";
 
 // --- Image Upload (R2) ---
 import { putObjectToR2, presignGetObjectUrl, getPublicObjectUrl } from "./lib/storage/r2.ts";
@@ -27,10 +32,12 @@ import { sniffImageInfo } from "./lib/utils/image.ts";
 // --- Prompts API ---
 import { createPrompt, getPrompt, updatePrompt, deletePrompt, listPrompts, getDefaultPrompt, setDefaultPrompt, syncDefaultForNamespace, syncDefaultMappingsAll, findPromptByCriteria, findDefaultVisionPrompt } from "./lib/storage/prompts.ts";
 import type { PromptCreate, PromptUpdate, PromptListFilters } from "./lib/storage/types.ts";
+import { kv } from "./lib/storage/kv.ts";
 
 // --- Router Patterns ---
 const VISION_ANALYZE_PATTERN = new URLPattern({ pathname: "/v1/vision/analyze" });
 const VISION_STREAM_PATTERN = new URLPattern({ pathname: "/v1/vision/stream" });
+const OCR_PATTERN = new URLPattern({ pathname: "/v1/ocr" });
 const PROMPT_CREATE_PATTERN = new URLPattern({ pathname: "/v1/prompts" });
 const PROMPT_LIST_PATTERN = new URLPattern({ pathname: "/v1/prompts" });
 const PROMPT_GET_PATTERN = new URLPattern({ pathname: "/v1/prompts/:id" });
@@ -81,6 +88,11 @@ async function handler(req: Request): Promise<Response> {
     const visionStreamMatch = VISION_STREAM_PATTERN.exec(url);
     if (visionStreamMatch && req.method === "POST") {
       return await handleVisionAnalyze(req, requestId, startTime, true);
+    }
+
+    const ocrMatch = OCR_PATTERN.exec(url);
+    if (ocrMatch && req.method === "POST") {
+      return await handleMistralOcr(req, requestId, startTime);
     }
 
     const healthzMatch = HEALTHZ_PATTERN.exec(url);
@@ -166,8 +178,7 @@ async function handler(req: Request): Promise<Response> {
  */
 async function handleReadyz(req: Request, requestId: string, startTime: number): Promise<Response> {
   try {
-    // Simple KV health check - try to access KV
-    const kv = await Deno.openKv();
+    // Simple KV health check - try to access the shared connection.
     const testKey = ["_health", "readyz"];
     await kv.get(testKey);
 
@@ -333,7 +344,7 @@ async function handleVisionAnalyze(
         input.prompt = resolved.text;
         promptMeta = { prompt_source: "kv_id", prompt_id: resolved.id };
       } else if (hasPromptKv) {
-        const resolved = await findPromptByCriteria(input.prompt_kv);
+        const resolved = await findPromptByCriteria(input.prompt_kv!);
         if (!resolved) {
           return errorResponse(req, {
             code: "PROMPT_NOT_FOUND",
@@ -398,6 +409,72 @@ async function handleVisionAnalyze(
       code: "VISION_ERROR",
       message: error instanceof Error ? error.message : "Vision API error",
       status: 500,
+      requestId,
+    });
+  }
+}
+
+async function handleMistralOcr(
+  req: Request,
+  requestId: string,
+  startTime: number,
+): Promise<Response> {
+  try {
+    const contentType = req.headers.get("content-type") || "";
+    if (!contentType.toLowerCase().includes("application/json")) {
+      return errorResponse(req, {
+        code: "INVALID_CONTENT_TYPE",
+        message: "Mistral OCR expects application/json",
+        status: 415,
+        requestId,
+      });
+    }
+    const input = await req.json() as MistralOcrInput;
+    const result = await callMistralOcr(input);
+    const totalMs = Date.now() - startTime;
+    logRequest(req, 200, totalMs, {
+      request_id: requestId,
+      provider: "mistral",
+      model: result.model,
+      mode: result.mode,
+      provider_ms: result.metrics.provider_ms,
+      ttfb_ms: result.metrics.ttfb_ms,
+      parse_ms: result.metrics.parse_ms,
+      retries: result.metrics.retries,
+      rate_limit_count: result.metrics.rate_limit_count,
+    });
+    return jsonResponse(req, result);
+  } catch (error) {
+    if (error instanceof MistralOcrError) {
+      const status = error.upstreamStatus === 429
+        ? 429
+        : error.upstreamStatus === 504
+        ? 504
+        : 502;
+      logError({
+        request_id: requestId,
+        route: "/v1/ocr",
+        provider: "mistral",
+        upstream_status: error.upstreamStatus,
+        metrics: error.metrics,
+      });
+      return errorResponse(req, {
+        code: "MISTRAL_OCR_ERROR",
+        message: error.message,
+        status,
+        details: {
+          upstream_status: error.upstreamStatus,
+          upstream_body: error.upstreamBody,
+          metrics: error.metrics,
+        },
+        requestId,
+      });
+    }
+    logError({ request_id: requestId, route: "/v1/ocr", error: String(error) });
+    return errorResponse(req, {
+      code: "MISTRAL_OCR_ERROR",
+      message: error instanceof Error ? error.message : "Mistral OCR error",
+      status: 400,
       requestId,
     });
   }

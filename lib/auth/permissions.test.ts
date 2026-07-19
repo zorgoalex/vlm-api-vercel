@@ -4,11 +4,11 @@
 
 import { assertEquals } from "https://deno.land/std@0.208.0/assert/mod.ts";
 import {
-  normalizeRoutePath,
-  getRouteConfig,
-  hasPermission,
-  hasAllPermissions,
   getPermissions,
+  getRouteConfig,
+  hasAllPermissions,
+  hasPermission,
+  normalizeRoutePath,
   PERMISSIONS,
 } from "./permissions.ts";
 import type { JwtClaims } from "./types.ts";
@@ -32,6 +32,7 @@ Deno.test("normalizeRoutePath - static paths", () => {
   assertEquals(normalizeRoutePath("/v1/prompts/default"), "/v1/prompts/default");
   assertEquals(normalizeRoutePath("/v1/vision/analyze"), "/v1/vision/analyze");
   assertEquals(normalizeRoutePath("/v1/vision/stream"), "/v1/vision/stream");
+  assertEquals(normalizeRoutePath("/v1/ocr"), "/v1/ocr");
   assertEquals(normalizeRoutePath("/v1/images/upload"), "/v1/images/upload");
 });
 
@@ -61,6 +62,10 @@ Deno.test("getRouteConfig - protected routes", () => {
   const analyze = getRouteConfig("POST", "/v1/vision/analyze");
   assertEquals(analyze?.permissions, [PERMISSIONS.READ_VISION]);
   assertEquals(analyze?.legacyAllowed, undefined);
+
+  const ocr = getRouteConfig("POST", "/v1/ocr");
+  assertEquals(ocr?.permissions, [PERMISSIONS.READ_VISION]);
+  assertEquals(ocr?.legacyAllowed, true);
 
   const upload = getRouteConfig("POST", "/v1/images/upload");
   assertEquals(upload?.permissions, [PERMISSIONS.WRITE_IMAGES]);

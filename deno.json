@@ -3,10 +3,10 @@
     "jose": "npm:jose@5"
   },
   "tasks": {
-    "dev": "deno run --allow-net --allow-env --allow-read --unstable-kv --env --watch main.ts",
-    "start": "deno run --allow-net --allow-env --allow-read --unstable-kv --env main.ts",
-    "deploy": "deployctl deploy",
-    "deploy:prod": "deployctl deploy --prod",
+    "dev": "deno run --allow-net --allow-env --allow-read --allow-write --unstable-kv --env --watch main.ts",
+    "start": "deno run --allow-net --allow-env --allow-read --allow-write --unstable-kv --env main.ts",
+    "deploy": "deno deploy",
+    "deploy:prod": "deno deploy --prod",
     "test": "deno test --allow-net --allow-env"
   },
   "fmt": {
@@ -22,16 +22,7 @@
     }
   },
   "deploy": {
-    "project": "5463a986-f36e-4e0a-aeeb-8d0aad18fdd1",
-    "exclude": [
-      "**/node_modules",
-      "**/node_modules",
-      "**/node_modules",
-      "**/node_modules",
-      "**/node_modules",
-      "**/node_modules"
-    ],
-    "include": [],
-    "entrypoint": "main.ts"
+    "org": "zorgoalex",
+    "app": "vlm-api-deno"
   }
 }

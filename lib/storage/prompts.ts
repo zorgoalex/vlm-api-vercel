@@ -1,8 +1,6 @@
 import { Prompt, PromptCreate, PromptUpdate, PromptListFilters, PromptListResult, PromptCriteria } from "./types.ts";
 import { ulid } from "jsr:@std/ulid";
-
-// We will open the KV store once and can reuse the instance.
-const kv = await Deno.openKv();
+import { kv } from "./kv.ts";
 
 /**
  * Creates a new prompt in the Deno KV store.

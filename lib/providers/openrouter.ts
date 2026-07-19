@@ -8,12 +8,13 @@ export interface OpenRouterPayload {
     role: string;
     content: Array<{ type: string; text?: string; image_url?: { url: string; detail?: string } }>;
   }>;
+  reasoning?: { effort: "none" } | { enabled: true };
   stream?: boolean;
 }
 
 export async function callOpenRouter(
   payload: OpenRouterPayload,
-  stream = false
+  stream = false,
 ): Promise<Response> {
   const apiKey = Deno.env.get("OPENROUTER_API_KEY");
   if (!apiKey) {

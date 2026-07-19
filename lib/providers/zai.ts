@@ -2,6 +2,7 @@
  * ZAI API Provider (default: GLM-4.6V-Flash)
  * Docs: https://docs.z.ai/guides/vlm/glm-4.6v#glm-4-6v-flash
  */
+import { callGlmOcr } from "./glm_ocr.ts";
 
 export interface ZaiPayload {
   model: string;
@@ -24,6 +25,14 @@ export async function callZai(
   const apiKey = Deno.env.get("ZAI_API_KEY");
   if (!apiKey) {
     throw new Error("ZAI_API_KEY not configured");
+  }
+
+  if (payload.model.toLowerCase() === "glm-ocr") {
+    return await callGlmOcr(payload, stream, {
+      apiKey,
+      url: "https://api.z.ai/api/paas/v4/layout_parsing",
+      providerName: "ZAI",
+    });
   }
 
   const url = "https://api.z.ai/api/paas/v4/chat/completions";

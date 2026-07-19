@@ -12,6 +12,7 @@ export interface VisionInput {
   prompt_id?: string;
   image_url?: string;
   image_base64?: string;
+  image_mime_type?: string;
   images?: string[];
   detail?: "low" | "high" | "auto";
   thinking?: "enabled" | "disabled" | { type: "enabled" | "disabled" };
@@ -126,9 +127,10 @@ function normalizeVisionInput(raw: Record<string, unknown>): VisionInput {
 }
 
 export function buildVisionPayload(input: VisionInput) {
-  const provider = input.provider === "zai" || input.provider === "bigmodel" || input.provider === "openrouter"
-    ? input.provider
-    : "zai";
+  const provider =
+    input.provider === "zai" || input.provider === "bigmodel" || input.provider === "openrouter"
+      ? input.provider
+      : "zai";
   const model = input.model?.trim() || getDefaultModel(provider);
 
   // Build content array
@@ -142,7 +144,11 @@ export function buildVisionPayload(input: VisionInput) {
   const imageUrls: string[] = [];
   if (input.image_url) imageUrls.push(input.image_url);
   if (input.image_base64) {
-    imageUrls.push(`data:image/png;base64,${input.image_base64}`);
+    imageUrls.push(
+      input.image_base64.startsWith("data:")
+        ? input.image_base64
+        : `data:${input.image_mime_type?.trim() || "image/jpeg"};base64,${input.image_base64}`,
+    );
   }
   if (input.images && Array.isArray(input.images)) {
     imageUrls.push(...input.images);
@@ -191,25 +197,36 @@ export function buildVisionPayload(input: VisionInput) {
     messages,
   };
 
-  // Add thinking for BigModel
-  if ((provider === "bigmodel" || provider === "zai") && input.thinking) {
-    if (typeof input.thinking === "string") {
-      payload.thinking = { type: input.thinking };
+  // Reasoning is disabled by default for OCR benchmarks: it increases both
+  // latency and cost without improving character recognition consistently.
+  const thinking = input.thinking ?? "disabled";
+  if (provider === "bigmodel" || provider === "zai") {
+    if (typeof thinking === "string") {
+      payload.thinking = { type: thinking };
     } else if (typeof input.thinking === "object" && input.thinking.type) {
       payload.thinking = input.thinking;
     }
+  } else if (provider === "openrouter") {
+    payload.reasoning = thinking === "disabled" ||
+        (typeof thinking === "object" && thinking.type === "disabled")
+      ? { effort: "none" }
+      : { enabled: true };
   }
 
   return { payload, provider };
 }
 
 function getDefaultModel(provider: "zai" | "bigmodel" | "openrouter"): string {
-  const envModel = Deno.env.get("DEFAULT_MODEL");
-  if (envModel) return envModel;
-
-  if (provider === "zai") return "glm-4.6v-flash";
-  if (provider === "bigmodel") return "glm-4.5v";
-  return "qwen/qwen2.5-vl-72b-instruct";
+  if (provider === "zai") {
+    return Deno.env.get("ZAI_DEFAULT_MODEL") ||
+      Deno.env.get("DEFAULT_MODEL") ||
+      "glm-4.6v-flash";
+  }
+  if (provider === "bigmodel") {
+    return Deno.env.get("BIGMODEL_DEFAULT_MODEL") || "glm-4.5v";
+  }
+  return Deno.env.get("OPENROUTER_DEFAULT_MODEL") ||
+    "google/gemini-3-flash-preview";
 }
 
 /**

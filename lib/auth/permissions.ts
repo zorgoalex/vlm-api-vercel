@@ -26,6 +26,10 @@ export const ROUTE_PERMISSIONS: Record<string, RouteAuthConfig> = {
   // Vision API
   "POST /v1/vision/analyze": { permissions: [PERMISSIONS.READ_VISION] },
   "POST /v1/vision/stream": { public: true }, // Temporarily open (SSE deferred)
+  "POST /v1/ocr": {
+    permissions: [PERMISSIONS.READ_VISION],
+    legacyAllowed: true,
+  },
 
   // Images API
   "POST /v1/images/upload": { permissions: [PERMISSIONS.WRITE_IMAGES] },
@@ -72,7 +76,21 @@ export function normalizeRoutePath(pathname: string): string {
 
   // Replace any remaining numeric or alphanumeric ID segments
   // But preserve known static paths like "default", "sync"
-  const staticPaths = new Set(["default", "sync", "analyze", "stream", "upload", "prompts", "vision", "images", "admin", "v1", "healthz", "readyz"]);
+  const staticPaths = new Set([
+    "default",
+    "sync",
+    "analyze",
+    "stream",
+    "upload",
+    "prompts",
+    "vision",
+    "images",
+    "admin",
+    "v1",
+    "ocr",
+    "healthz",
+    "readyz",
+  ]);
 
   const parts = normalized.split("/");
   normalized = parts

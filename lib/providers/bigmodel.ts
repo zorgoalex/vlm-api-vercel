@@ -1,6 +1,7 @@
 /**
  * BigModel API Provider (GLM-4.5V)
  */
+import { callGlmOcr } from "./glm_ocr.ts";
 
 export interface BigModelPayload {
   model: string;
@@ -14,11 +15,19 @@ export interface BigModelPayload {
 
 export async function callBigModel(
   payload: BigModelPayload,
-  stream = false
+  stream = false,
 ): Promise<Response> {
   const apiKey = Deno.env.get("BIGMODEL_API_KEY");
   if (!apiKey) {
     throw new Error("BIGMODEL_API_KEY not configured");
+  }
+
+  if (payload.model.toLowerCase() === "glm-ocr") {
+    return await callGlmOcr(payload, stream, {
+      apiKey,
+      url: "https://open.bigmodel.cn/api/paas/v4/layout_parsing",
+      providerName: "BigModel",
+    });
   }
 
   const url = "https://open.bigmodel.cn/api/paas/v4/chat/completions";

@@ -1,11 +1,15 @@
 ﻿# VLM API (Deno Deploy)
 
-Edge-прокси для Vision Language Models (VLM/VLMM) с поддержкой ZAI, BigModel и OpenRouter. Проект рассчитан на работу в Deno Deploy (edge-runtime) и использует Deno KV для хранения и управления промптами.
+Edge-прокси для Vision Language Models (VLM/VLMM) с поддержкой ZAI,
+BigModel, OpenRouter и специализированного Mistral OCR. Проект рассчитан на
+работу в Deno Deploy (edge-runtime) и использует Deno KV для хранения и
+управления промптами.
 
 ## Возможности
 
 - **Vision API**: анализ изображений в формате JSON или потоково через SSE.
 - **Провайдеры**: ZAI (по умолчанию), BigModel и OpenRouter (опционально).
+- **Специализированный OCR**: Mistral OCR 3/4 и GLM-OCR.
 - **Prompts API**: хранение промптов в Deno KV, CRUD, список с фильтрами/сортировкой/пагинацией, поддержка default‑промпта.
 - **Edge‑runtime**: быстрый холодный старт, стриминг без таймаутов.
 - **CORS**: настройка разрешённых origins через переменные окружения.
@@ -34,6 +38,52 @@ Edge-прокси для Vision Language Models (VLM/VLMM) с поддержко
 
 - `POST /v1/vision/analyze` — анализ изображения, ответ JSON.
 - `POST /v1/vision/stream` — анализ со стримингом SSE.
+
+Reasoning по умолчанию отключён. Для ZAI/BigModel отправляется
+`thinking: {"type":"disabled"}`, для OpenRouter —
+`reasoning: {"effort":"none"}`. Включать его нужно только явным
+`thinking: "enabled"`.
+
+Для мебельных рукописных списков текущий production-лидер —
+`google/gemini-3-flash-preview` через OpenRouter с промптом
+`promt_task/prompt_for_task/p_handwriten_17_EN_csv.txt`. Модель OpenRouter можно
+переопределить через `OPENROUTER_DEFAULT_MODEL`. Полные результаты A/B-теста:
+[`docs/VLM_OCR_BENCHMARK_2026-07-19.md`](docs/VLM_OCR_BENCHMARK_2026-07-19.md).
+
+### Mistral OCR
+
+- `POST /v1/ocr` — специализированный Mistral OCR endpoint.
+- Требует JWT с `read:vision` либо `X-Admin-Token` при включённом legacy-режиме.
+- `mode: "raw"` — обычный OCR без промпта, наиболее дешёвый режим.
+- `mode: "annotation"` — применяет `prompt` и строгую JSON-схему мебельных
+  деталей; тарифицируется Mistral как OCR с annotation.
+
+Минимальный запрос:
+
+```json
+{
+  "model": "mistral-ocr-2512",
+  "mode": "raw",
+  "image_base64": "<JPEG_BASE64>",
+  "image_mime_type": "image/jpeg"
+}
+```
+
+Ответ содержит нормализованный CSV в `content`, исходный Markdown в
+`raw_content`, массив `rows`, `usage_info` и:
+
+```json
+{
+  "metrics": {
+    "total_ms": 1289,
+    "provider_ms": 1210,
+    "ttfb_ms": 900,
+    "parse_ms": 0.1,
+    "retries": 0,
+    "rate_limit_count": 0
+  }
+}
+```
 
 Поддерживаемые входные форматы:
 
@@ -170,6 +220,10 @@ curl -X POST http://localhost:8000/v1/prompts \
 Обязательные:
 
 - `OPENROUTER_API_KEY` - ключ OpenRouter (провайдер по умолчанию).
+- `MISTRAL_API_KEY` - ключ специализированного Mistral OCR.
+- `MISTRAL_OCR_MODEL` - модель OCR по умолчанию (`mistral-ocr-2512`).
+- `OPENROUTER_DEFAULT_MODEL` - модель OpenRouter по умолчанию
+  (`google/gemini-3-flash-preview`).
 - `DEFAULT_MODEL` - модель по умолчанию (например, `glm-4.6v-flash`).
 - `ADMIN_TOKEN` - токен для админ-операций (legacy, см. Auth0).
 
@@ -202,6 +256,7 @@ API защищён JWT-авторизацией через Auth0. Токен п�
 | `/healthz`, `/readyz` | GET | — | Публичные |
 | `/v1/vision/analyze` | POST | `read:vision` | Анализ изображения |
 | `/v1/vision/stream` | POST | — | SSE-стрим (временно открыт) |
+| `/v1/ocr` | POST | `read:vision` | Mistral OCR, также legacy admin token |
 | `/v1/images/upload` | POST | `write:images` | Загрузка в R2 |
 | `/v1/prompts`, `/v1/prompts/:id`, `/v1/prompts/default` | GET | `read:prompts` | Чтение промптов |
 | `/v1/prompts` | POST | `write:prompts` | Создание промпта |
@@ -255,7 +310,9 @@ deno task dev
 
 ## Деплой в Deno Deploy
 
-Требуется `deployctl` (устанавливается через `deno install`).
+Приложение новой платформы Deno Deploy связано с GitHub-репозиторием.
+Коммиты в основную ветку разворачиваются автоматически. Для ручного деплоя
+используется встроенная команда Deno CLI (не устаревший `deployctl`):
 
 ```bash
 # Preview деплой
@@ -264,6 +321,47 @@ deno task deploy
 # Production деплой
 deno task deploy:prod
 ```
+
+Перед первым запуском в Deno Deploy:
+
+1. Создайте Deno KV в организации.
+2. Подключите KV к приложению на странице `Databases`.
+3. Задайте секреты и переменные окружения в настройках приложения.
+
+При вызове `Deno.openKv()` без пути приложение автоматически получает KV,
+подключённый к текущему timeline.
+
+## Хранилище на VPS / Docker
+
+Для текущего объёма (до примерно 100 промптов) PostgreSQL не нужен. При
+развёртывании в отдельном Docker-сервисе используйте локальный файловый Deno KV:
+
+```env
+KV_PATH=/data/vlm.sqlite3
+```
+
+Каталог `/data` должен быть подключён как постоянный Docker volume. Без
+`KV_PATH` используется облачный Deno KV, назначенный приложению.
+
+Готовая конфигурация находится в `Dockerfile` и `compose.yaml`. По умолчанию
+Compose читает отдельный игнорируемый Git файл `.env.docker`, публикует API на
+порту `8000` и хранит KV в named volume `vlm_api_data`:
+
+```bash
+cp .env.example .env.docker
+# заполните .env.docker, не добавляя его в Git
+docker compose up -d --build
+docker compose ps
+```
+
+Для VPS рекомендуется отдельный env-файл вне Git:
+
+```bash
+VLM_ENV_FILE=/opt/vlm-api/.env VLM_API_PORT=8000 docker compose up -d --build
+```
+
+В env-файле должны быть provider keys, параметры Auth0/admin и CORS. Значения
+секретов не копируются в Docker image.
 
 ## Тестирование
 
